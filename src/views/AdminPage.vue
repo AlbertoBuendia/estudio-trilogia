@@ -3,7 +3,15 @@
     ><AppHeader back="/estudios" /><ion-content
       ><main class="page-content admin-page">
         <p class="eyebrow">ESTUDIO TRILOGÍA · ADMINISTRACIÓN</p>
-        <h1>{{ own?.name }}</h1>
+        <h1>{{ isGeneralAdmin ? 'Administrador general' : own?.name }}</h1>
+        <section v-if="isGeneralAdmin" class="panel admin-section">
+          <label>Emprendimiento a administrar
+            <select :value="managedStudio" :disabled="busy" @change="selectManagedStudio">
+              <option v-for="s in studios" :key="s.id" :value="s.id">{{ s.name }}</option>
+            </select>
+          </label>
+          <p class="small">Aplica a servicios, fotos, horarios e ingresos. La agenda y los avisos son compartidos.</p>
+        </section>
         <p class="muted">{{ demo.profile?.name }}</p>
         <p v-if="!cloudEnabled" class="demo-note">
           Simulación local de administradora. Los cambios no se comparten con otros dispositivos.
@@ -18,7 +26,7 @@
         <template v-if="tab === 'agenda'">
           <section class="panel admin-section">
             <h2>Agenda compartida</h2>
-            <p class="small">Consulta los tres estudios. Solo puedes modificar las citas de tu área.</p>
+            <p class="small">{{ isGeneralAdmin ? 'Consulta y administra las citas de los tres estudios.' : 'Consulta los tres estudios. Solo puedes modificar las citas de tu área.' }}</p>
             <label>Fecha de agenda<input v-model="agendaDate" type="date" required /></label>
             <label
               >Estudio de agenda<select v-model="agendaStudio">
@@ -75,11 +83,11 @@
             <label>Nombre del cliente<input v-model="clientName" required maxlength="80" /></label
             ><label>Teléfono del cliente<input v-model="clientPhone" type="tel" required maxlength="20" /></label
             ><label>Nota de la cita<textarea v-model="bookingNotes" maxlength="500" /></label>
-            <p v-if="bookingStudio !== own?.id" class="demo-note">
+            <p v-if="!isGeneralAdmin && bookingStudio !== own?.id" class="demo-note">
               La responsable recibirá una solicitud. El horario quedará bloqueado mientras decide aceptar o rechazar.
             </p>
             <button class="action-button" :disabled="busy">
-              {{ bookingStudio === own?.id ? 'Guardar cita' : 'Enviar solicitud' }}
+              {{ (isGeneralAdmin || bookingStudio === own?.id) ? 'Guardar cita' : 'Enviar solicitud' }}
             </button>
           </form>
           <p v-if="!agenda.length" class="empty-inline">No hay citas para los filtros seleccionados.</p>
@@ -94,7 +102,7 @@
             <p v-if="a.requestedByStudio" class="small">Registrada por {{ studioById(a.requestedByStudio)?.name }}</p>
             <p v-if="a.phone">{{ a.phone }}</p>
             <p v-if="a.notes">{{ a.notes }}</p>
-            <div v-if="a.studioId === own?.id" class="action-row">
+            <div v-if="canManage(a.studioId)" class="action-row">
               <template v-if="a.status === 'pending'"
                 ><button :disabled="busy" @click="act(a.id, 'accept')">Aceptar solicitud</button
                 ><button :disabled="busy" @click="confirmChange(a, 'reject')">Rechazar solicitud</button></template
@@ -116,7 +124,7 @@
               Cobrado: {{ money(paymentFor(a.id)!.amount) }} · {{ paymentFor(a.id)!.method }}
             </p>
             <form
-              v-if="checkoutId === a.id && a.status === 'confirmed'"
+              v-if="canManage(a.studioId) && checkoutId === a.id && a.status === 'confirmed'"
               class="checkout-form"
               aria-label="Cobro de la cita"
               @submit.prevent="checkout(a.id)"
@@ -148,7 +156,7 @@
                 Volver sin guardar
               </button>
             </form>
-            <form v-if="moveId === a.id" class="inline-form" @submit.prevent="move(a.id)">
+            <form v-if="canManage(a.studioId) && moveId === a.id" class="inline-form" @submit.prevent="move(a.id)">
               <label>Nueva fecha<input v-model="moveDate" type="date" required :min="todayInQuito()" /></label
               ><label>Nueva hora<input v-model="moveTime" type="time" step="1800" required /></label
               ><button class="action-button" :disabled="busy">Guardar nuevo horario</button
@@ -299,7 +307,7 @@
             <label>Mes del informe<input v-model="incomeMonth" type="month" /></label>
             <div class="income-total">{{ money(incomeTotal) }}</div>
             <p class="small">
-              Cobros registrados · {{ payments.length }} transacciones. Cada estudio ve únicamente sus ingresos.
+              Cobros registrados · {{ payments.length }} transacciones. {{ isGeneralAdmin ? 'Selecciona un estudio para consultar sus ingresos.' : 'Cada estudio ve únicamente sus ingresos.' }}
             </p>
             <button class="action-button secondary" @click="exportCsv">Exportar CSV</button>
           </section>
@@ -358,6 +366,7 @@ import { studioSlots, statusLabels } from '../domain/management';
 import {
   demo,
   cloudEnabled,
+  isGeneralAdmin,
   saveStudio,
   staffReserve,
   changeAppointment,
@@ -367,7 +376,9 @@ import {
   myNotices,
   markNotice,
 } from '../state/demo';
-const own = computed(() => studioById(demo.profile?.studioId ?? ''));
+const managedStudio = ref('marcel');
+const own = computed(() => studioById(isGeneralAdmin.value ? managedStudio.value : (demo.profile?.studioId ?? '')));
+const canManage = (studioId: string) => isGeneralAdmin.value || demo.profile?.studioId === studioId;
 const tabs = [
   { id: 'agenda', label: 'Agenda' },
   { id: 'catalogo', label: 'Servicios' },
@@ -383,7 +394,7 @@ const failed = ref(false);
 const busy = ref(false);
 const days = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 function loadDraft() {
-  if (!own.value) return;
+  if (!own.value) { draft.value = undefined; return; }
   draft.value = JSON.parse(JSON.stringify(own.value));
   draft.value!.hours ??= Object.fromEntries(
     days.map((_, i) => [String(i), i === 0 ? [] : [{ open: 540, close: own.value!.close }]]),
@@ -391,7 +402,7 @@ function loadDraft() {
   draft.value!.exceptions ??= {};
 }
 onIonViewWillEnter(loadDraft);
-watch(() => own.value?.id, loadDraft);
+watch(() => own.value?.id, loadDraft, { immediate: true });
 const agendaDate = ref(todayInQuito());
 const agendaStudio = ref('');
 const agenda = computed(() =>
@@ -465,6 +476,7 @@ const fromTime = (value: string) => {
   return h! * 60 + m!;
 };
 async function removeService(index: number) {
+  const editedDraft = draft.value;
   const alert = await alertController.create({
     header: '¿Quitar este servicio?',
     message:
@@ -474,7 +486,7 @@ async function removeService(index: number) {
       {
         text: 'Quitar',
         handler: () => {
-          draft.value?.services.splice(index, 1);
+          if (draft.value === editedDraft) draft.value?.services.splice(index, 1);
         },
       },
     ],
@@ -503,7 +515,7 @@ const checkoutId = ref('');
 const checkoutAmount = ref('');
 const checkoutMethod = ref('Efectivo');
 const checkoutError = ref('');
-const paymentFor = (id: string) => demo.payments.find((p) => p.appointmentId === id && p.studioId === own.value?.id);
+const paymentFor = (id: string) => demo.payments.find((p) => p.appointmentId === id && canManage(p.studioId));
 function openCheckout(a: Appointment) {
   checkoutId.value = a.id;
   checkoutAmount.value = '';
@@ -572,6 +584,29 @@ const unpaid = computed(() =>
       a.studioId === own.value?.id && a.status === 'completed' && !demo.payments.some((p) => p.appointmentId === a.id),
   ),
 );
+function selectManagedStudio(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const next = select.value;
+  if (busy.value || !isGeneralAdmin.value || !studioById(next)) {
+    select.value = managedStudio.value;
+    return;
+  }
+  if (next !== managedStudio.value && draft.value && own.value) {
+    const original = JSON.parse(JSON.stringify(own.value));
+    original.hours ??= Object.fromEntries(days.map((_, i) => [String(i), i === 0 ? [] : [{ open: 540, close: own.value!.close }]]));
+    original.exceptions ??= {};
+    if (JSON.stringify(draft.value) !== JSON.stringify(original) && !window.confirm('Hay cambios sin guardar. ¿Cambiar de estudio y descartarlos?')) {
+      select.value = managedStudio.value;
+      return;
+    }
+  }
+  managedStudio.value = next;
+  paymentAppointment.value = '';
+  amount.value = 0;
+  specialDate.value = '';
+  message.value = '';
+  failed.value = false;
+}
 watch(paymentAppointment, (id) => {
   amount.value = demo.appointments.find((a) => a.id === id)?.price ?? 0;
 });
