@@ -13,6 +13,7 @@ interface Profile {
   email: string;
   phone: string;
   studioId?: string;
+  isGeneralAdmin?: boolean;
 }
 interface Account extends Profile {
   salt: string;
@@ -61,10 +62,12 @@ if (!cloudEnabled) {
     if (target) Object.assign(target, studio);
   }
 }
-export const isAdmin = computed(() => !!demo.profile?.studioId);
+export const isGeneralAdmin = computed(() => cloudEnabled && demo.profile?.isGeneralAdmin === true);
+export const isAdmin = computed(() => isGeneralAdmin.value || !!demo.profile?.studioId);
 export const myNotices = computed(() =>
   demo.notices
-    .filter((n) => n.recipient === demo.profile?.id || n.recipient === demo.profile?.studioId)
+    .filter((n) => n.recipient === demo.profile?.id || n.recipient === demo.profile?.studioId ||
+      (isGeneralAdmin.value && studios.some((s) => s.id === n.recipient)))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
 );
 export const myAppointments = computed(() =>
@@ -262,10 +265,10 @@ export function enterAdminDemo(studioId: string): void {
   if (!studio) throw Error('Estudio inválido.');
   setProfile({ id: `admin-${studioId}`, name: studio.owner, email: '', phone: '', studioId });
 }
-function requireAdmin(studioId?: string): string {
+function requireAdmin(studioId?: string): void {
+  if (isGeneralAdmin.value) return;
   if (!demo.profile?.studioId || (studioId && demo.profile.studioId !== studioId))
     throw Error('Solo la responsable de este estudio puede hacer este cambio.');
-  return demo.profile.studioId;
 }
 async function locked<T>(action: () => T | Promise<T>): Promise<T> {
   const run = (): T | Promise<T> => {

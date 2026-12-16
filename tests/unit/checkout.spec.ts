@@ -1,14 +1,31 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+
+// Aislar Supabase durante las pruebas unitarias locales.
+vi.mock('../../src/lib/backend', () => ({
+  backend: null,
+  cloudEnabled: false,
+  command: vi.fn(),
+}));
 
 const key = 'trilogia.demo.v1.';
+
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.resetModules();
   localStorage.clear();
+
   localStorage.setItem(
     key + 'profile',
-    JSON.stringify({ id: 'admin-marcel', name: 'Verónica', email: '', phone: '', studioId: 'marcel' }),
+    JSON.stringify({
+      id: 'admin-marcel',
+      name: 'Verónica',
+      email: '',
+      phone: '',
+      studioId: 'marcel',
+    }),
   );
+
   localStorage.setItem(
     key + 'appointments',
     JSON.stringify([
@@ -29,37 +46,82 @@ beforeEach(() => {
     ]),
   );
 });
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
 describe('atención y cobro local', () => {
   it('guarda ambos en una operación y conserva los datos antiguos', async () => {
     const state = await import('../../src/state/demo');
+
+    expect(state.cloudEnabled).toBe(false);
+
     await state.completeAndCharge('visit', 25.5, 'Tarjeta');
-    const saved = JSON.parse(localStorage.getItem(key + 'operations')!);
+
+    const saved = JSON.parse(
+      localStorage.getItem(key + 'operations')!,
+    );
+
     expect(saved.appointments[0].status).toBe('completed');
     expect(saved.payments[0].amount).toBe(25.5);
+    expect(saved.appointments[0].serviceName).toBe('Ondulaciones');
     expect(state.demo.payments).toHaveLength(1);
-    await expect(state.completeAndCharge('visit', 25.5, 'Tarjeta')).rejects.toThrow();
+
+    await expect(
+      state.completeAndCharge('visit', 25.5, 'Tarjeta'),
+    ).rejects.toThrow();
+
     expect(state.demo.payments).toHaveLength(1);
   });
+
   it('un fallo de almacenamiento no cambia el estado ni el ingreso', async () => {
     const state = await import('../../src/state/demo');
+
+    expect(state.demo.appointments[0]?.status).toBe('confirmed');
+
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw Error('quota');
     });
-    await expect(state.completeAndCharge('visit', 25, 'Efectivo')).rejects.toThrow();
+
+    await expect(
+      state.completeAndCharge('visit', 25, 'Efectivo'),
+    ).rejects.toThrow(/No queda espacio/);
+
     expect(state.demo.appointments[0]?.status).toBe('confirmed');
     expect(state.demo.payments).toHaveLength(0);
-    expect(JSON.parse(localStorage.getItem(key + 'appointments')!)[0].status).toBe('confirmed');
+
+    expect(
+      JSON.parse(localStorage.getItem(key + 'appointments')!)[0].status,
+    ).toBe('confirmed');
+
+    expect(localStorage.getItem(key + 'operations')).toBeNull();
   });
+
   it('rechaza valores inválidos sin marcar atendida', async () => {
     const state = await import('../../src/state/demo');
-    for (const amount of [0, -1, NaN, 12.345, 10001])
-      await expect(state.completeAndCharge('visit', amount, 'Efectivo')).rejects.toThrow();
+
+    for (const amount of [0, -1, NaN, 12.345, 10001]) {
+      await expect(
+        state.completeAndCharge('visit', amount, 'Efectivo'),
+      ).rejects.toThrow(/Indica el valor cobrado/);
+    }
+
     expect(state.demo.appointments[0]?.status).toBe('confirmed');
     expect(state.demo.payments).toHaveLength(0);
   });
+
   it('otra área no puede cobrar la cita', async () => {
     const state = await import('../../src/state/demo');
+
     state.enterAdminDemo('gini');
-    await expect(state.completeAndCharge('visit', 25, 'Efectivo')).rejects.toThrow(/responsable/);
+
+    await expect(
+      state.completeAndCharge('visit', 25, 'Efectivo'),
+    ).rejects.toThrow(/responsable/);
+
+    expect(state.demo.appointments[0]?.status).toBe('confirmed');
+    expect(state.demo.payments).toHaveLength(0);
   });
 });
