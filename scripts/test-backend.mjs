@@ -198,6 +198,7 @@ try {
 
       assert.equal(a.minutes, 30);
       assert.equal(a.name, 'customer');
+      assert.equal(a.status, 'confirmed');
     }
   );
 
